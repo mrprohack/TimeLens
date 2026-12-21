@@ -1,7 +1,8 @@
-import { splitSessionByDay } from '../core/time.js';
+import { dayKey, splitSessionByDay } from '../core/time.js';
 import { limitPeriodKey } from '../core/limits.js';
 import {
   DEFAULT_SETTINGS,
+  allowanceDateKey,
   createDefaultData,
   migrateData,
   validateImport
@@ -111,14 +112,6 @@ export function markLimitAlertSent(data, domain, periodKey, alert) {
   return state;
 }
 
-function allowanceDateKey(key) {
-  if (/^daily:\d{4}-\d{2}-\d{2}$/.test(key)) return key.slice(6);
-  if (/^weekly:\d{4}-\d{2}-\d{2}$/.test(key)) return key.slice(7);
-  if (/^monthly:\d{4}-\d{2}$/.test(key)) return `${key.slice(8)}-01`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
-  return null;
-}
-
 export function pruneData(data, now = Date.now()) {
   const retentionMs = Math.max(1, data.settings.retentionDays || 30) * 86_400_000;
   data.sessions = data.sessions.filter((session) => Number.isFinite(session.end) && now - session.end <= retentionMs);
@@ -127,15 +120,15 @@ export function pruneData(data, now = Date.now()) {
   const oldest = new Date(now);
   oldest.setHours(0, 0, 0, 0);
   oldest.setDate(oldest.getDate() - aggregateDays);
-  const year = oldest.getFullYear();
-  const month = String(oldest.getMonth() + 1).padStart(2, '0');
-  const day = String(oldest.getDate()).padStart(2, '0');
-  const oldestKey = `${year}-${month}-${day}`;
+  const oldestKey = dayKey(oldest);
+  const currentMonth = limitPeriodKey('monthly', now);
 
   for (const key of Object.keys(data.dailyUsage || {})) {
     if (key < oldestKey) delete data.dailyUsage[key];
   }
   for (const key of Object.keys(data.allowances || {})) {
+    // A monthly allowance can still apply long after its start date ages out.
+    if (key === currentMonth) continue;
     const dateKey = allowanceDateKey(key);
     if (!dateKey || dateKey < oldestKey) delete data.allowances[key];
   }
