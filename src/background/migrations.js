@@ -187,7 +187,7 @@ function normalizeDailyUsage(value) {
   if (!isPlainObject(value)) return {};
   const result = {};
   for (const [day, usage] of Object.entries(value)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isPlainObject(usage)) continue;
+    if (!isCalendarDay(day) || !isPlainObject(usage)) continue;
     const clean = {};
     for (const [rawDomain, rawMs] of Object.entries(usage)) {
       const domain = normalizeDomain(rawDomain);
@@ -212,11 +212,16 @@ function normalizeSessions(value) {
   });
 }
 
-function dateKeyToTimestamp(key) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return null;
-  const [year, month, day] = key.split('-').map(Number);
-  const date = new Date(year, month - 1, day, 12, 0, 0, 0);
-  return Number.isFinite(date.getTime()) ? date.getTime() : null;
+function isCalendarDay(key) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+  // UTC keeps validation independent of the time zone where a backup is restored.
+  const date = new Date(key);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(key);
+}
+
+export function allowanceDateKey(key) {
+  const date = key.startsWith('monthly:') ? key.slice(8) + '-01' : key.replace(/^(daily|weekly):/, '');
+  return isCalendarDay(date) ? date : null;
 }
 
 function normalizeAllowances(value, limits) {
@@ -226,18 +231,17 @@ function normalizeAllowances(value, limits) {
 
   for (const [rawKey, byDomain] of Object.entries(value)) {
     if (!isPlainObject(byDomain)) continue;
+    const dateKey = allowanceDateKey(rawKey);
+    if (!dateKey) continue;
+    const legacy = rawKey === dateKey;
+    const timestamp = legacy ? Date.parse(dateKey + 'T12:00:00') : null;
+
     for (const [rawDomain, rawMs] of Object.entries(byDomain)) {
       const domain = normalizeDomain(rawDomain);
       const ms = Number(rawMs);
       if (!domain || !Number.isFinite(ms) || ms <= 0) continue;
 
-      let key = rawKey;
-      if (!/^(daily|weekly|monthly):/.test(rawKey)) {
-        const timestamp = dateKeyToTimestamp(rawKey);
-        if (timestamp === null) continue;
-        key = limitPeriodKey(limitMap.get(domain)?.period || 'daily', timestamp);
-      }
-
+      const key = legacy ? limitPeriodKey(limitMap.get(domain)?.period, timestamp) : rawKey;
       result[key] ||= {};
       result[key][domain] = (result[key][domain] || 0) + ms;
     }

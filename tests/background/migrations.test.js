@@ -75,3 +75,16 @@ test('validateImport rejects non-object payloads and accepts older migratable ex
   const restored = validateImport({ version: 2, settings: { limits: [] }, dailyUsage: {}, sessions: [] });
   assert.equal(restored.version, 4);
 });
+
+test('migration drops impossible dates without rolling extra time into another day', () => {
+  const usage = { 'youtube.com': 1000 };
+  const migrated = migrateData({
+    dailyUsage: { '2024-02-29': usage, '2025-02-29': usage },
+    allowances: {
+      '2025-02-30': usage, 'daily:2025-02-29': usage, 'monthly:2025-13': usage,
+      'weekly:invalid': usage, '2024-02-29': usage, 'monthly:2025-03': usage
+    }
+  });
+  assert.deepEqual(migrated.dailyUsage, { '2024-02-29': usage });
+  assert.deepEqual(migrated.allowances, { 'daily:2024-02-29': usage, 'monthly:2025-03': usage });
+});

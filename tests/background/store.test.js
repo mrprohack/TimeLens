@@ -112,3 +112,14 @@ test('pruning removes expired detailed sessions but keeps recent data and valid 
   assert.equal(data.allowances['weekly:2026-08-10']['youtube.com'], 1000);
   assert.equal(data.allowances['daily:2026-01-01'], undefined);
 });
+
+test('pruning preserves current monthly extra time even with seven-day retention', () => {
+  const data = defaultData();
+  data.settings.retentionDays = data.settings.aggregateRetentionDays = 7;
+  const now = new Date(2026, 7, 28, 12).getTime();
+  addAllowance(data, 'youtube.com', limit('monthly'), 5, now);
+  data.allowances['monthly:2026-07'] = { 'youtube.com': 1000 };
+  pruneData(data, now);
+  assert.equal(getAllowanceMs(data, 'youtube.com', limit('monthly'), now), 300000);
+  assert.equal(data.allowances['monthly:2026-07'], undefined);
+});
